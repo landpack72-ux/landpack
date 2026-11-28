@@ -14,9 +14,9 @@ export default function ProductCard({ item, id, rules }: { item: Product; id: st
         href={href}
         tabIndex={-1}
         aria-hidden="true"
-        className="relative block aspect-square overflow-hidden rounded-md border border-ink/10 bg-white transition-colors group-hover:border-water/50"
+        className="relative block aspect-square overflow-hidden rounded-md border border-ink/10 bg-kraft transition-colors group-hover:border-water/50"
       >
-        <span className="absolute left-2 top-2 z-10 rounded bg-kraft px-2 py-0.5 font-body text-[11px] font-semibold text-ink">
+        <span className="absolute left-2 top-2 z-10 rounded bg-white px-2 py-0.5 font-body text-[11px] font-semibold text-ink shadow-sm">
           Personnalisable
         </span>
         {item.image_url && (
