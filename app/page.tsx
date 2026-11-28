@@ -84,7 +84,7 @@ export default async function Home() {
             <div className="mt-6 grid grid-cols-2 gap-x-3 gap-y-6 sm:gap-x-4 md:grid-cols-4">
               {c.items.slice(0, 4).map((p, i) => (
                 <div key={p.id ?? p.name} className={i >= 2 ? "hidden md:block" : ""}>
-                  <ProductCard item={p} id={p.id ?? `${c.slug}-${i + 1}`} rules={rules} />
+                  <ProductCard item={p} id={p.id ?? `${c.slug}-${i + 1}`} rules={rules} categorySlug={c.slug} />
                 </div>
               ))}
             </div>
