@@ -37,7 +37,7 @@ export default function ProductGallery({ images, alt, badge }: { images: string[
   return (
     <div className="lg:sticky lg:top-6">
       <div
-        className="relative aspect-[4/3] overflow-hidden rounded-md border border-ink/10 bg-white sm:aspect-square"
+        className="relative aspect-square overflow-hidden rounded-md border border-ink/10 bg-white"
         onTouchStart={(e) => {
           touchX.current = e.touches[0]?.clientX ?? null;
         }}

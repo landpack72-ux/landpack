@@ -151,7 +151,7 @@ export default async function ProductPage({ params }: Params) {
             </div>
             <div className="mt-6 grid grid-cols-2 gap-x-3 gap-y-7 sm:gap-x-5 md:grid-cols-4">
               {others.map((o) => (
-                <ProductCard key={o.id} item={o} id={o.id as string} rules={rules} categorySlug={c.slug} />
+                <ProductCard key={o.id} item={o} id={o.id as string} rules={rules} />
               ))}
             </div>
           </section>

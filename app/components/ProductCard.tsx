@@ -4,22 +4,9 @@ import { modelTitle, type Product } from "@/lib/defaults";
 import { minQty, money, type PricingRules } from "@/lib/pricing";
 
 // Carte d'un modèle, dans le style d'une boutique en ligne : grande photo, titre, quantité minimale, bouton.
-export default function ProductCard({
-  item,
-  id,
-  rules,
-  categorySlug,
-}: {
-  item: Product;
-  id: string;
-  rules: PricingRules;
-  categorySlug?: string;
-}) {
+export default function ProductCard({ item, id, rules }: { item: Product; id: string; rules: PricingRules }) {
   const href = `/produit/${id}`;
   const title = modelTitle(item);
-  // Fond kraft uniquement pour les gobelets (plastiques et kraft) : les autres catégories
-  // gardent leur fond blanc habituel, inchangé.
-  const isCup = categorySlug === "gobelets-plastiques" || categorySlug === "gobelets-kraft";
 
   return (
     <article className="group flex flex-col">
@@ -27,11 +14,9 @@ export default function ProductCard({
         href={href}
         tabIndex={-1}
         aria-hidden="true"
-        className={`relative block aspect-square overflow-hidden rounded-md border border-ink/10 transition-colors group-hover:border-water/50 ${isCup ? "bg-kraft" : "bg-white"}`}
+        className="relative block aspect-square overflow-hidden rounded-md border border-ink/10 bg-white transition-colors group-hover:border-water/50"
       >
-        <span
-          className={`absolute left-2 top-2 z-10 rounded px-2 py-0.5 font-body text-[11px] font-semibold text-ink ${isCup ? "bg-white shadow-sm" : "bg-kraft"}`}
-        >
+        <span className="absolute left-2 top-2 z-10 rounded bg-kraft px-2 py-0.5 font-body text-[11px] font-semibold text-ink">
           Personnalisable
         </span>
         {item.image_url && (

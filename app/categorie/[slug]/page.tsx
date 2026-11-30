@@ -53,7 +53,7 @@ export default async function CategoryPage({ params }: Params) {
 
         <div className="mt-6 grid grid-cols-2 gap-x-3 gap-y-7 sm:gap-x-5 md:grid-cols-3 lg:grid-cols-4">
           {category.items.map((p, i) => (
-            <ProductCard key={p.id ?? p.name} item={p} id={p.id ?? `${category.slug}-${i + 1}`} rules={rules} categorySlug={category.slug} />
+            <ProductCard key={p.id ?? p.name} item={p} id={p.id ?? `${category.slug}-${i + 1}`} rules={rules} />
           ))}
         </div>
 
