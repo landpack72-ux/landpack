@@ -6,6 +6,7 @@ import { useId, useState, type FormEvent } from "react";
 import { submitLead, uploadCustomerLogo, uploadCustomerPhoto } from "@/lib/leads";
 import { useAccount } from "@/lib/use-account";
 import FileField from "./FileField";
+import { track } from "@/lib/analytics";
 
 export type Model = {
   id: string;
@@ -138,6 +139,7 @@ export default function OrderForm({
           : "Un problème est survenu : vérifiez vos informations et réessayez.",
       );
     }
+    if (ok) track("demande_envoyee", { article: order.product, quantite: order.quantity, connecte: !!profile, origine: order.source });
     setStatus(ok ? "success" : result === "wait" ? "wait" : "error");
   }
 

@@ -7,6 +7,7 @@ import { computeTotals, isValidQty, money, piecesLabel, snapQty, type PricingRul
 import { useAccount } from "@/lib/use-account";
 import Pic from "./Pic";
 import ConsentCheck from "./ConsentCheck";
+import { track } from "@/lib/analytics";
 
 type PricingData = {
   rules: PricingRules;
@@ -89,6 +90,7 @@ export default function CartPanel() {
       const j = await res.json().catch(() => ({}));
       if (res.ok && j.ok) {
         setDone({ total: j.total ?? totals.total, pieces: j.pieces ?? totals.pieces, discountPercent: j.discountPercent ?? 0, articles: j.articles ?? lines.length });
+        track("commande_panier_envoyee", { total: j.total ?? totals.total, pieces: j.pieces ?? totals.pieces, articles: j.articles ?? lines.length });
         clearCart();
         setStatus("done");
         window.scrollTo({ top: 0, behavior: "smooth" });

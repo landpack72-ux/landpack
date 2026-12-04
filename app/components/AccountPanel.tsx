@@ -5,6 +5,7 @@ import { passwordChecks, passwordProblem } from "@/lib/password-rules";
 import ConsentCheck from "./ConsentCheck";
 import { fmtInt, money } from "@/lib/pricing";
 import { notifyAccountChanged, useAccount, type Profile } from "@/lib/use-account";
+import { track } from "@/lib/analytics";
 
 const field =
   "mt-1.5 w-full rounded-md border border-ink/20 bg-white px-3 py-2.5 font-body text-sm text-ink focus:border-water focus:ring-1 focus:ring-water focus:outline-none";
@@ -168,6 +169,7 @@ function AuthForms() {
     const r = await post(url, { ...d, email: mail, password: pass, ...(kind === "register" ? { consent: d.consent === "on" } : {}) });
     setBusy(false);
     if (kind === "forgot") return r.ok ? go("reset-sent") : setError(r.error ?? "Une erreur est survenue.");
+    if (r.ok && kind === "register") track("compte_cree");
     if (r.ok && r.needsConfirmation) return go("confirm");
     if (!r.ok && r.needsConfirmation) {
       setError(r.error ?? "");

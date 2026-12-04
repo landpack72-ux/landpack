@@ -4,6 +4,7 @@ import { getSettings } from "@/lib/data";
 import { DEFAULT_LEGAL_UPDATED } from "@/lib/legal";
 import { formatPhone } from "@/lib/format";
 import { LegalPage, Section } from "../components/Legal";
+import { AnalyticsChoiceReset } from "../components/AnalyticsConsent";
 
 export const metadata: Metadata = {
   title: { absolute: "Politique de confidentialité et cookies | Landpack" },
@@ -77,7 +78,8 @@ export default async function ConfidentialitePage() {
           <li>l&apos;équipe de Landpack autorisée à gérer les commandes ;</li>
           <li>
             nos prestataires techniques, qui font fonctionner le site et n&apos;ont pas le droit d&apos;utiliser vos données pour leurs propres besoins : <strong>Supabase</strong> (base de données,
-            comptes, stockage sécurisé des fichiers), <strong>Netlify</strong> (hébergement du site) et <strong>Resend</strong> (envoi des e-mails de confirmation et de réinitialisation) ;
+            comptes, stockage sécurisé des fichiers), <strong>Netlify</strong> (hébergement du site) <strong>Resend</strong> (envoi des e-mails de confirmation et de réinitialisation) et, seulement si vous l&apos;acceptez,
+            <strong> PostHog</strong> (mesure d&apos;audience, voir la partie 9) ;
           </li>
           <li>les autorités, si la loi nous l&apos;impose.</li>
         </ul>
@@ -124,21 +126,27 @@ export default async function ConfidentialitePage() {
         <p>Aucun système n&apos;est infaillible, mais nous mettons en œuvre des mesures de sécurité adaptées et nous les faisons évoluer.</p>
       </Section>
 
-      <Section title="9. Cookies et stockage dans votre navigateur">
+      <Section title="9. Cookies, stockage et mesure d&apos;audience">
         <p>
-          Un cookie est un petit fichier enregistré dans votre navigateur. Ce site n&apos;utilise que ce qui est nécessaire à son fonctionnement :
-          <strong> aucun cookie publicitaire, aucun outil de statistiques ou de suivi, aucun contenu provenant d&apos;un autre site.</strong> C&apos;est pourquoi aucun bandeau de consentement
-          n&apos;est affiché.
+          Un cookie est un petit fichier enregistré dans votre navigateur. Ce site n&apos;utilise <strong>aucun cookie publicitaire</strong>. Les éléments suivants sont
+          nécessaires à son fonctionnement et ne demandent pas votre accord :
         </p>
         <ul>
           <li><strong>lp_ct</strong> et <strong>lp_cr</strong> (cookies) : connexion à votre compte client. Créés seulement quand vous vous connectez ; le premier dure environ une heure, le second 30 jours au plus ; supprimés à la déconnexion.</li>
           <li><strong>lp_at</strong> et <strong>lp_rt</strong> (cookies) : même rôle pour les administrateurs de Landpack (7 jours au plus).</li>
           <li><strong>lp_cart_v1</strong> (stockage local) : votre panier, gardé jusqu&apos;à ce que vous le vidiez ou envoyiez votre commande.</li>
           <li><strong>lp_last_lead</strong> (stockage local) : évite l&apos;envoi en double d&apos;une demande de devis.</li>
+          <li><strong>lp_analytics</strong> (stockage local) : retient votre choix sur la mesure d&apos;audience.</li>
         </ul>
         <p>
-          Vous pouvez supprimer ces éléments dans les réglages de votre navigateur ; la connexion et le panier ne fonctionneront alors plus. Si nous ajoutons un jour un outil de mesure d&apos;audience ou de publicité,
-          nous vous demanderons votre accord avant.
+          <strong>Mesure d&apos;audience (uniquement avec votre accord).</strong> Si vous cliquez sur « Accepter » dans le bandeau, nous utilisons <strong>PostHog</strong> pour
+          comprendre comment le site est utilisé : pages vues, clics, parcours jusqu&apos;à la commande et enregistrement anonyme de la navigation (mouvements, défilement, clics).
+          Tout ce que vous tapez dans les formulaires est masqué et n&apos;est jamais enregistré ; nous ne vous identifions pas par votre nom ou votre e-mail ; ces données ne servent
+          pas à la publicité. PostHog dépose alors des identifiants techniques (cookie et stockage local dont le nom commence par <strong>ph_</strong>), conservés au plus un an.
+          Les données sont hébergées {process.env.NEXT_PUBLIC_POSTHOG_REGION === "us" ? "aux États-Unis" : "dans l’Union européenne"}. Si vous refusez, rien n&apos;est chargé.
+        </p>
+        <p>
+          <AnalyticsChoiceReset />. Vous pouvez aussi supprimer ces éléments dans les réglages de votre navigateur ; la connexion et le panier ne fonctionneront alors plus.
         </p>
       </Section>
 

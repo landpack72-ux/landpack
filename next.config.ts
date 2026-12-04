@@ -20,6 +20,8 @@ const csp = [
   `img-src 'self' data: blob: ${supabase}`.trim(),
   "font-src 'self' data:",
   `connect-src 'self' ${supabase}`.trim(),
+  // Enregistrements de session PostHog : compression dans un « worker » créé par le site lui-même.
+  "worker-src 'self' blob:",
   "frame-src https://www.google.com https://maps.google.com",
   "object-src 'none'",
   "base-uri 'self'",
@@ -28,7 +30,13 @@ const csp = [
   "upgrade-insecure-requests",
 ].join("; ");
 
+// Mesure d'audience PostHog : servie depuis landpack.ma/ingest (proxy) plutôt que depuis posthog.com,
+// pour garder la CSP stricte (« 'self' » seulement) et ne pas être coupée par les bloqueurs de pub.
+const posthogRegion = process.env.NEXT_PUBLIC_POSTHOG_REGION === "us" ? "us" : "eu";
+
 const nextConfig: NextConfig = {
+  // Nécessaire au proxy PostHog : ses adresses se terminent parfois par « / ».
+  skipTrailingSlashRedirect: true,
   // Les pages déjà visitées sont gardées 30 s par le navigateur (5 min par défaut) : une photo modifiée apparaît vite.
   experimental: { staleTimes: { dynamic: 0, static: 30 } },
   images: {
@@ -45,6 +53,13 @@ const nextConfig: NextConfig = {
       // Filet de sécurité : si l'adresse du site est saisie avec « /** » dans Supabase (erreur fréquente), les liens des
       // e-mails deviennent « landpack.ma/**/compte/… ». On les redirige vers la bonne page, en gardant le jeton.
       { source: "/\\*\\*/:path*", destination: "/:path*", permanent: false },
+    ];
+  },
+  async rewrites() {
+    return [
+      { source: "/ingest/static/:path*", destination: `https://${posthogRegion}-assets.i.posthog.com/static/:path*` },
+      { source: "/ingest/array/:path*", destination: `https://${posthogRegion}-assets.i.posthog.com/array/:path*` },
+      { source: "/ingest/:path*", destination: `https://${posthogRegion}.i.posthog.com/:path*` },
     ];
   },
   async headers() {

@@ -7,6 +7,7 @@ import { makeThumb } from "@/lib/image-client";
 import { uploadCustomerLogo, uploadCustomerPhoto } from "@/lib/leads";
 import { computeTotals, isValidQty, money, piecesLabel, quickQuantities, snapQty, type PricingRules, fmtInt } from "@/lib/pricing";
 import FileField from "./FileField";
+import { track } from "@/lib/analytics";
 
 export type PurchaseProduct = {
   id: string;
@@ -93,6 +94,7 @@ export default function ProductPurchase({ product, rules }: { product: PurchaseP
         note: note.trim().slice(0, 500),
       });
       setAdded(true);
+      track("ajout_panier", { article: product.title, categorie: product.category, quantite: qty, prix_unitaire: product.unit_price });
     } catch (err) {
       setProblem(err instanceof Error ? err.message : "L'ajout au panier a échoué. Réessayez.");
     }

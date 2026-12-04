@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Script from "next/script";
 import { openingSpec, safeUrl, socialLinks, splitAddress } from "@/lib/shop";
 import "@fontsource/sora/600.css";
 import "@fontsource/sora/700.css";
@@ -32,6 +31,7 @@ import "@fontsource/nunito/latin-500.css";
 import "@fontsource/nunito/latin-700.css";
 import "./globals.css";
 import WhatsAppButton from "./components/WhatsAppButton";
+import AnalyticsConsent from "./components/AnalyticsConsent";
 import { getCatalogue, getList, getSettings, getText } from "@/lib/data";
 import { themeCss } from "@/lib/theme";
 
@@ -154,19 +154,7 @@ export default async function RootLayout({
         {css && <style dangerouslySetInnerHTML={{ __html: css }} />}
         {children}
         <WhatsAppButton />
-        {/* Microsoft Clarity : enregistrement de session (replay) et cartes de chaleur,
-            pour suivre en quasi temps réel le comportement des visiteurs pendant une campagne.
-            Projet Clarity : "Landpack". Ne capture aucune webcam, aucun micro — uniquement
-            l'écran/les interactions, avec masquage automatique des champs sensibles. */}
-        <Script id="clarity-script" strategy="afterInteractive">
-          {`
-            (function(c,l,a,r,i,t,y){
-                c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
-                t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
-                y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
-            })(window, document, "clarity", "script", "zjs9jxqiif");
-          `}
-        </Script>
+        <AnalyticsConsent />
         <script
           type="application/ld+json"
           // "<" est échappé : aucun contenu saisi dans l'admin ne peut refermer la balise <script>.
