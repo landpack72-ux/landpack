@@ -61,6 +61,9 @@ export function startAnalytics(): Promise<void> {
         capture_pageview: "history_change", // compte aussi les changements de page sans rechargement
         person_profiles: "identified_only", // pas de fiche nominative : on n'identifie jamais les visiteurs
         session_recording: { maskAllInputs: true },
+        // Netlify abîme les corps compressés (gzip) en passant par le proxy /ingest : PostHog répondait 400.
+        // On envoie donc en texte, un peu plus lourd mais fiable.
+        disable_compression: true,
         before_send: (event) => (event && isAdmin() ? null : event),
       });
       client = posthog;
