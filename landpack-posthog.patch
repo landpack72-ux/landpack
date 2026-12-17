@@ -1,0 +1,650 @@
+From 27551c2e60f7c94aa5e29de9b6dd339b5fb6e135 Mon Sep 17 00:00:00 2001
+From: Med_Tech <medtechdigi@gmail.com>
+Date: Fri, 4 Dec 2026 15:26:38 +0000
+Subject: [PATCH] Remplacer Microsoft Clarity par PostHog (avec consentement)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Clarity était bloqué par la CSP du site (script-src 'self') : aucune donnée ne partait
+- PostHog servi via landpack.ma/ingest (proxy Next.js), CSP inchangée sauf worker-src blob:
+- Chargé uniquement après « Accepter » dans un bandeau ; jamais sur /admin ; champs masqués
+- Événements : ajout_panier, demande_envoyee, commande_panier_envoyee, compte_cree
+- Politique de confidentialité mise à jour (PostHog, bouton pour changer son choix)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Tg81cMpTNNKK15y6Y1UZnD
+---
+ app/components/AccountPanel.tsx     |   2 +
+ app/components/AnalyticsConsent.tsx |  60 ++++++++++++
+ app/components/CartPanel.tsx        |   2 +
+ app/components/OrderForm.tsx        |   2 +
+ app/components/ProductPurchase.tsx  |   2 +
+ app/confidentialite/page.tsx        |  22 +++--
+ app/layout.tsx                      |  16 +---
+ instrumentation-client.ts           |   9 ++
+ lib/analytics.ts                    |  81 +++++++++++++++++
+ next.config.ts                      |  15 +++
+ package-lock.json                   | 136 +++++++++++++++++++++++++++-
+ package.json                        |   1 +
+ 12 files changed, 325 insertions(+), 23 deletions(-)
+ create mode 100644 app/components/AnalyticsConsent.tsx
+ create mode 100644 instrumentation-client.ts
+ create mode 100644 lib/analytics.ts
+
+diff --git a/app/components/AccountPanel.tsx b/app/components/AccountPanel.tsx
+index 3a6d1c9..fb59528 100644
+--- a/app/components/AccountPanel.tsx
++++ b/app/components/AccountPanel.tsx
+@@ -5,6 +5,7 @@ import { passwordChecks, passwordProblem } from "@/lib/password-rules";
+ import ConsentCheck from "./ConsentCheck";
+ import { fmtInt, money } from "@/lib/pricing";
+ import { notifyAccountChanged, useAccount, type Profile } from "@/lib/use-account";
++import { track } from "@/lib/analytics";
+ 
+ const field =
+   "mt-1.5 w-full rounded-md border border-ink/20 bg-white px-3 py-2.5 font-body text-sm text-ink focus:border-water focus:ring-1 focus:ring-water focus:outline-none";
+@@ -168,6 +169,7 @@ function AuthForms() {
+     const r = await post(url, { ...d, email: mail, password: pass, ...(kind === "register" ? { consent: d.consent === "on" } : {}) });
+     setBusy(false);
+     if (kind === "forgot") return r.ok ? go("reset-sent") : setError(r.error ?? "Une erreur est survenue.");
++    if (r.ok && kind === "register") track("compte_cree");
+     if (r.ok && r.needsConfirmation) return go("confirm");
+     if (!r.ok && r.needsConfirmation) {
+       setError(r.error ?? "");
+diff --git a/app/components/AnalyticsConsent.tsx b/app/components/AnalyticsConsent.tsx
+new file mode 100644
+index 0000000..6728edd
+--- /dev/null
++++ b/app/components/AnalyticsConsent.tsx
+@@ -0,0 +1,60 @@
++"use client";
++
++import Link from "next/link";
++import { useEffect, useState } from "react";
++import { analyticsEnabled, CONSENT_EVENT, getChoice, setChoice } from "@/lib/analytics";
++
++// Bandeau discret en bas de l'écran : affiché une seule fois, tant que le visiteur n'a pas choisi.
++export default function AnalyticsConsent() {
++  const [open, setOpen] = useState(false);
++
++  useEffect(() => {
++    const refresh = () => setOpen(analyticsEnabled() && getChoice() === null);
++    refresh();
++    window.addEventListener(CONSENT_EVENT, refresh);
++    return () => window.removeEventListener(CONSENT_EVENT, refresh);
++  }, []);
++
++  if (!open) return null;
++
++  return (
++    <div
++      role="dialog"
++      aria-label="Mesure d'audience"
++      className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-xl rounded-md border border-ink/10 bg-white p-4 shadow-lg sm:inset-x-auto sm:left-4"
++    >
++      <p className="font-body text-sm leading-snug text-ink">
++        Nous aimerions mesurer l&apos;utilisation du site (pages vues, clics, parcours) pour l&apos;améliorer. Aucune publicité, les champs
++        de formulaire sont masqués.{" "}
++        <Link href="/confidentialite" className="font-semibold text-water underline hover:text-water-dark">
++          En savoir plus
++        </Link>
++      </p>
++      <div className="mt-3 flex gap-2">
++        <button
++          type="button"
++          onClick={() => setChoice("yes")}
++          className="rounded-md bg-water px-4 py-2 font-body text-sm font-semibold text-white hover:bg-water-dark"
++        >
++          Accepter
++        </button>
++        <button
++          type="button"
++          onClick={() => setChoice("no")}
++          className="rounded-md border border-ink/20 px-4 py-2 font-body text-sm font-semibold text-ink hover:bg-ink/5"
++        >
++          Refuser
++        </button>
++      </div>
++    </div>
++  );
++}
++
++/** Lien « Modifier mon choix » (page confidentialité) : fait réapparaître le bandeau. */
++export function AnalyticsChoiceReset() {
++  return (
++    <button type="button" onClick={() => setChoice(null)} className="font-semibold text-water underline hover:text-water-dark">
++      Modifier mon choix sur la mesure d&apos;audience
++    </button>
++  );
++}
+diff --git a/app/components/CartPanel.tsx b/app/components/CartPanel.tsx
+index 79a6668..79b7d4a 100644
+--- a/app/components/CartPanel.tsx
++++ b/app/components/CartPanel.tsx
+@@ -7,6 +7,7 @@ import { computeTotals, isValidQty, money, piecesLabel, snapQty, type PricingRul
+ import { useAccount } from "@/lib/use-account";
+ import Pic from "./Pic";
+ import ConsentCheck from "./ConsentCheck";
++import { track } from "@/lib/analytics";
+ 
+ type PricingData = {
+   rules: PricingRules;
+@@ -89,6 +90,7 @@ export default function CartPanel() {
+       const j = await res.json().catch(() => ({}));
+       if (res.ok && j.ok) {
+         setDone({ total: j.total ?? totals.total, pieces: j.pieces ?? totals.pieces, discountPercent: j.discountPercent ?? 0, articles: j.articles ?? lines.length });
++        track("commande_panier_envoyee", { total: j.total ?? totals.total, pieces: j.pieces ?? totals.pieces, articles: j.articles ?? lines.length });
+         clearCart();
+         setStatus("done");
+         window.scrollTo({ top: 0, behavior: "smooth" });
+diff --git a/app/components/OrderForm.tsx b/app/components/OrderForm.tsx
+index 43b89ea..f2ecc71 100644
+--- a/app/components/OrderForm.tsx
++++ b/app/components/OrderForm.tsx
+@@ -6,6 +6,7 @@ import { useId, useState, type FormEvent } from "react";
+ import { submitLead, uploadCustomerLogo, uploadCustomerPhoto } from "@/lib/leads";
+ import { useAccount } from "@/lib/use-account";
+ import FileField from "./FileField";
++import { track } from "@/lib/analytics";
+ 
+ export type Model = {
+   id: string;
+@@ -138,6 +139,7 @@ export default function OrderForm({
+           : "Un problème est survenu : vérifiez vos informations et réessayez.",
+       );
+     }
++    if (ok) track("demande_envoyee", { article: order.product, quantite: order.quantity, connecte: !!profile, origine: order.source });
+     setStatus(ok ? "success" : result === "wait" ? "wait" : "error");
+   }
+ 
+diff --git a/app/components/ProductPurchase.tsx b/app/components/ProductPurchase.tsx
+index 52b5809..04fdd7c 100644
+--- a/app/components/ProductPurchase.tsx
++++ b/app/components/ProductPurchase.tsx
+@@ -7,6 +7,7 @@ import { makeThumb } from "@/lib/image-client";
+ import { uploadCustomerLogo, uploadCustomerPhoto } from "@/lib/leads";
+ import { computeTotals, isValidQty, money, piecesLabel, quickQuantities, snapQty, type PricingRules, fmtInt } from "@/lib/pricing";
+ import FileField from "./FileField";
++import { track } from "@/lib/analytics";
+ 
+ export type PurchaseProduct = {
+   id: string;
+@@ -93,6 +94,7 @@ export default function ProductPurchase({ product, rules }: { product: PurchaseP
+         note: note.trim().slice(0, 500),
+       });
+       setAdded(true);
++      track("ajout_panier", { article: product.title, categorie: product.category, quantite: qty, prix_unitaire: product.unit_price });
+     } catch (err) {
+       setProblem(err instanceof Error ? err.message : "L'ajout au panier a échoué. Réessayez.");
+     }
+diff --git a/app/confidentialite/page.tsx b/app/confidentialite/page.tsx
+index f105c26..9baeda0 100644
+--- a/app/confidentialite/page.tsx
++++ b/app/confidentialite/page.tsx
+@@ -4,6 +4,7 @@ import { getSettings } from "@/lib/data";
+ import { DEFAULT_LEGAL_UPDATED } from "@/lib/legal";
+ import { formatPhone } from "@/lib/format";
+ import { LegalPage, Section } from "../components/Legal";
++import { AnalyticsChoiceReset } from "../components/AnalyticsConsent";
+ 
+ export const metadata: Metadata = {
+   title: { absolute: "Politique de confidentialité et cookies | Landpack" },
+@@ -77,7 +78,8 @@ export default async function ConfidentialitePage() {
+           <li>l&apos;équipe de Landpack autorisée à gérer les commandes ;</li>
+           <li>
+             nos prestataires techniques, qui font fonctionner le site et n&apos;ont pas le droit d&apos;utiliser vos données pour leurs propres besoins : <strong>Supabase</strong> (base de données,
+-            comptes, stockage sécurisé des fichiers), <strong>Netlify</strong> (hébergement du site) et <strong>Resend</strong> (envoi des e-mails de confirmation et de réinitialisation) ;
++            comptes, stockage sécurisé des fichiers), <strong>Netlify</strong> (hébergement du site) <strong>Resend</strong> (envoi des e-mails de confirmation et de réinitialisation) et, seulement si vous l&apos;acceptez,
++            <strong> PostHog</strong> (mesure d&apos;audience, voir la partie 9) ;
+           </li>
+           <li>les autorités, si la loi nous l&apos;impose.</li>
+         </ul>
+@@ -124,21 +126,27 @@ export default async function ConfidentialitePage() {
+         <p>Aucun système n&apos;est infaillible, mais nous mettons en œuvre des mesures de sécurité adaptées et nous les faisons évoluer.</p>
+       </Section>
+ 
+-      <Section title="9. Cookies et stockage dans votre navigateur">
++      <Section title="9. Cookies, stockage et mesure d&apos;audience">
+         <p>
+-          Un cookie est un petit fichier enregistré dans votre navigateur. Ce site n&apos;utilise que ce qui est nécessaire à son fonctionnement :
+-          <strong> aucun cookie publicitaire, aucun outil de statistiques ou de suivi, aucun contenu provenant d&apos;un autre site.</strong> C&apos;est pourquoi aucun bandeau de consentement
+-          n&apos;est affiché.
++          Un cookie est un petit fichier enregistré dans votre navigateur. Ce site n&apos;utilise <strong>aucun cookie publicitaire</strong>. Les éléments suivants sont
++          nécessaires à son fonctionnement et ne demandent pas votre accord :
+         </p>
+         <ul>
+           <li><strong>lp_ct</strong> et <strong>lp_cr</strong> (cookies) : connexion à votre compte client. Créés seulement quand vous vous connectez ; le premier dure environ une heure, le second 30 jours au plus ; supprimés à la déconnexion.</li>
+           <li><strong>lp_at</strong> et <strong>lp_rt</strong> (cookies) : même rôle pour les administrateurs de Landpack (7 jours au plus).</li>
+           <li><strong>lp_cart_v1</strong> (stockage local) : votre panier, gardé jusqu&apos;à ce que vous le vidiez ou envoyiez votre commande.</li>
+           <li><strong>lp_last_lead</strong> (stockage local) : évite l&apos;envoi en double d&apos;une demande de devis.</li>
++          <li><strong>lp_analytics</strong> (stockage local) : retient votre choix sur la mesure d&apos;audience.</li>
+         </ul>
+         <p>
+-          Vous pouvez supprimer ces éléments dans les réglages de votre navigateur ; la connexion et le panier ne fonctionneront alors plus. Si nous ajoutons un jour un outil de mesure d&apos;audience ou de publicité,
+-          nous vous demanderons votre accord avant.
++          <strong>Mesure d&apos;audience (uniquement avec votre accord).</strong> Si vous cliquez sur « Accepter » dans le bandeau, nous utilisons <strong>PostHog</strong> pour
++          comprendre comment le site est utilisé : pages vues, clics, parcours jusqu&apos;à la commande et enregistrement anonyme de la navigation (mouvements, défilement, clics).
++          Tout ce que vous tapez dans les formulaires est masqué et n&apos;est jamais enregistré ; nous ne vous identifions pas par votre nom ou votre e-mail ; ces données ne servent
++          pas à la publicité. PostHog dépose alors des identifiants techniques (cookie et stockage local dont le nom commence par <strong>ph_</strong>), conservés au plus un an.
++          Les données sont hébergées {process.env.NEXT_PUBLIC_POSTHOG_REGION === "us" ? "aux États-Unis" : "dans l’Union européenne"}. Si vous refusez, rien n&apos;est chargé.
++        </p>
++        <p>
++          <AnalyticsChoiceReset />. Vous pouvez aussi supprimer ces éléments dans les réglages de votre navigateur ; la connexion et le panier ne fonctionneront alors plus.
+         </p>
+       </Section>
+ 
+diff --git a/app/layout.tsx b/app/layout.tsx
+index 04ed896..f9602a3 100644
+--- a/app/layout.tsx
++++ b/app/layout.tsx
+@@ -1,5 +1,4 @@
+ import type { Metadata } from "next";
+-import Script from "next/script";
+ import { openingSpec, safeUrl, socialLinks, splitAddress } from "@/lib/shop";
+ import "@fontsource/sora/600.css";
+ import "@fontsource/sora/700.css";
+@@ -32,6 +31,7 @@ import "@fontsource/nunito/latin-500.css";
+ import "@fontsource/nunito/latin-700.css";
+ import "./globals.css";
+ import WhatsAppButton from "./components/WhatsAppButton";
++import AnalyticsConsent from "./components/AnalyticsConsent";
+ import { getCatalogue, getList, getSettings, getText } from "@/lib/data";
+ import { themeCss } from "@/lib/theme";
+ 
+@@ -154,19 +154,7 @@ export default async function RootLayout({
+         {css && <style dangerouslySetInnerHTML={{ __html: css }} />}
+         {children}
+         <WhatsAppButton />
+-        {/* Microsoft Clarity : enregistrement de session (replay) et cartes de chaleur,
+-            pour suivre en quasi temps réel le comportement des visiteurs pendant une campagne.
+-            Projet Clarity : "Landpack". Ne capture aucune webcam, aucun micro — uniquement
+-            l'écran/les interactions, avec masquage automatique des champs sensibles. */}
+-        <Script id="clarity-script" strategy="afterInteractive">
+-          {`
+-            (function(c,l,a,r,i,t,y){
+-                c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+-                t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+-                y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+-            })(window, document, "clarity", "script", "zjs9jxqiif");
+-          `}
+-        </Script>
++        <AnalyticsConsent />
+         <script
+           type="application/ld+json"
+           // "<" est échappé : aucun contenu saisi dans l'admin ne peut refermer la balise <script>.
+diff --git a/instrumentation-client.ts b/instrumentation-client.ts
+new file mode 100644
+index 0000000..7d26736
+--- /dev/null
++++ b/instrumentation-client.ts
+@@ -0,0 +1,9 @@
++// Exécuté dans le navigateur avant que le site devienne interactif (convention Next.js).
++// Démarre PostHog uniquement si le visiteur a déjà accepté la mesure d'audience.
++import { getChoice, startAnalytics } from "@/lib/analytics";
++
++try {
++  if (getChoice() === "yes") void startAnalytics();
++} catch {
++  /* jamais bloquant */
++}
+diff --git a/lib/analytics.ts b/lib/analytics.ts
+new file mode 100644
+index 0000000..635daf5
+--- /dev/null
++++ b/lib/analytics.ts
+@@ -0,0 +1,81 @@
++// Mesure d'audience PostHog (statistiques, entonnoirs, enregistrements de session).
++//
++// Règles :
++// - rien n'est chargé tant que le visiteur n'a pas cliqué « Accepter » (loi 09-08 + notre politique de confidentialité) ;
++// - les requêtes passent par landpack.ma/ingest (voir next.config.ts) : la sécurité du site (CSP) reste stricte
++//   et les bloqueurs de publicité ne coupent pas les statistiques ;
++// - jamais sur l'admin ; tous les champs de formulaire sont masqués dans les enregistrements.
++import type { PostHog } from "posthog-js";
++
++export const ANALYTICS_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY?.trim() ?? "";
++export const ANALYTICS_REGION = process.env.NEXT_PUBLIC_POSTHOG_REGION === "us" ? "us" : "eu";
++
++const CHOICE_KEY = "lp_analytics"; // "yes" | "no"
++export const CONSENT_EVENT = "lp:analytics-consent";
++
++let client: PostHog | null = null;
++let starting: Promise<void> | null = null;
++
++const isAdmin = () => typeof window !== "undefined" && window.location.pathname.startsWith("/admin");
++
++export function analyticsEnabled(): boolean {
++  return !!ANALYTICS_KEY && !isAdmin();
++}
++
++export function getChoice(): "yes" | "no" | null {
++  try {
++    const v = localStorage.getItem(CHOICE_KEY);
++    return v === "yes" || v === "no" ? v : null;
++  } catch {
++    return null;
++  }
++}
++
++export function setChoice(choice: "yes" | "no" | null) {
++  try {
++    if (choice) localStorage.setItem(CHOICE_KEY, choice);
++    else localStorage.removeItem(CHOICE_KEY);
++  } catch {
++    /* navigateur sans stockage : le choix vaut pour cette visite seulement */
++  }
++  if (choice === "yes") void startAnalytics();
++  if (choice !== "yes" && client) {
++    client.opt_out_capturing();
++    client.reset();
++  }
++  window.dispatchEvent(new Event(CONSENT_EVENT));
++}
++
++export function startAnalytics(): Promise<void> {
++  if (!analyticsEnabled()) return Promise.resolve();
++  if (client) {
++    client.opt_in_capturing();
++    return Promise.resolve();
++  }
++  starting ??= import("posthog-js")
++    .then(({ default: posthog }) => {
++      posthog.init(ANALYTICS_KEY, {
++        api_host: "/ingest",
++        ui_host: ANALYTICS_REGION === "us" ? "https://us.posthog.com" : "https://eu.posthog.com",
++        defaults: "2025-11-30",
++        capture_pageview: "history_change", // compte aussi les changements de page sans rechargement
++        person_profiles: "identified_only", // pas de fiche nominative : on n'identifie jamais les visiteurs
++        session_recording: { maskAllInputs: true },
++        before_send: (event) => (event && isAdmin() ? null : event),
++      });
++      client = posthog;
++    })
++    .catch(() => {
++      starting = null; // échec de chargement : le site continue normalement
++    });
++  return starting;
++}
++
++/** Événement métier (ajout au panier, commande…). Ne fait rien sans consentement. */
++export function track(event: string, properties?: Record<string, unknown>) {
++  try {
++    client?.capture(event, properties);
++  } catch {
++    /* la mesure d'audience ne doit jamais gêner une commande */
++  }
++}
+diff --git a/next.config.ts b/next.config.ts
+index bc74c63..f32f1ee 100644
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -20,6 +20,8 @@ const csp = [
+   `img-src 'self' data: blob: ${supabase}`.trim(),
+   "font-src 'self' data:",
+   `connect-src 'self' ${supabase}`.trim(),
++  // Enregistrements de session PostHog : compression dans un « worker » créé par le site lui-même.
++  "worker-src 'self' blob:",
+   "frame-src https://www.google.com https://maps.google.com",
+   "object-src 'none'",
+   "base-uri 'self'",
+@@ -28,7 +30,13 @@ const csp = [
+   "upgrade-insecure-requests",
+ ].join("; ");
+ 
++// Mesure d'audience PostHog : servie depuis landpack.ma/ingest (proxy) plutôt que depuis posthog.com,
++// pour garder la CSP stricte (« 'self' » seulement) et ne pas être coupée par les bloqueurs de pub.
++const posthogRegion = process.env.NEXT_PUBLIC_POSTHOG_REGION === "us" ? "us" : "eu";
++
+ const nextConfig: NextConfig = {
++  // Nécessaire au proxy PostHog : ses adresses se terminent parfois par « / ».
++  skipTrailingSlashRedirect: true,
+   // Les pages déjà visitées sont gardées 30 s par le navigateur (5 min par défaut) : une photo modifiée apparaît vite.
+   experimental: { staleTimes: { dynamic: 0, static: 30 } },
+   images: {
+@@ -47,6 +55,13 @@ const nextConfig: NextConfig = {
+       { source: "/\\*\\*/:path*", destination: "/:path*", permanent: false },
+     ];
+   },
++  async rewrites() {
++    return [
++      { source: "/ingest/static/:path*", destination: `https://${posthogRegion}-assets.i.posthog.com/static/:path*` },
++      { source: "/ingest/array/:path*", destination: `https://${posthogRegion}-assets.i.posthog.com/array/:path*` },
++      { source: "/ingest/:path*", destination: `https://${posthogRegion}.i.posthog.com/:path*` },
++    ];
++  },
+   async headers() {
+     if (!isProd) return []; // en développement, ces règles gêneraient le rechargement à chaud
+     return [
+diff --git a/package-lock.json b/package-lock.json
+index 2526e65..9701f35 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -19,6 +19,7 @@
+         "@fontsource/sora": "^5.3.0",
+         "@supabase/supabase-js": "^2.118.0",
+         "next": "16.4.3",
++        "posthog-js": "^1.457.10",
+         "react": "19.2.8",
+         "react-dom": "19.2.8"
+       },
+@@ -1408,6 +1409,34 @@
+         "node": ">=12.4.0"
+       }
+     },
++    "node_modules/@posthog/browser-common": {
++      "version": "0.15.5",
++      "resolved": "https://registry.npmjs.org/@posthog/browser-common/-/browser-common-0.15.5.tgz",
++      "integrity": "sha512-Dvh6Tr4mHyGxHr7DYjvrJA1tdMx2Eg2SZplzTzAtslLWuU3+/AjE1xUs6EVCeEO19OPQtG7C7P18p2kSCgILUA==",
++      "license": "MIT",
++      "dependencies": {
++        "@posthog/core": "^1.71.1",
++        "@posthog/types": "^1.428.1",
++        "dompurify": "^3.4.18",
++        "fflate": "^0.4.8",
++        "preact": "^10.29.3"
++      }
++    },
++    "node_modules/@posthog/core": {
++      "version": "1.71.5",
++      "resolved": "https://registry.npmjs.org/@posthog/core/-/core-1.71.5.tgz",
++      "integrity": "sha512-Pb4naVWUO6EwdlB1PkBp0sQxQVCTFPCYD1uHIktlIOWbsiwxz85KyHjrGMaj80evf6H4dC7IJXXMQMXi0jInSQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@posthog/types": "^1.428.1"
++      }
++    },
++    "node_modules/@posthog/types": {
++      "version": "1.428.1",
++      "resolved": "https://registry.npmjs.org/@posthog/types/-/types-1.428.1.tgz",
++      "integrity": "sha512-Aq35UVDX/fUIlsfIYtau18Rn10ZCcNy9fEwkED6GfsvCjYn+VGE1EtXj/qZN+3RmBkltBxRAzNw2XTXgxuXD7Q==",
++      "license": "MIT"
++    },
+     "node_modules/@rtsao/scc": {
+       "version": "1.1.0",
+       "resolved": "https://registry.npmjs.org/@rtsao/scc/-/scc-1.1.0.tgz",
+@@ -1833,7 +1862,7 @@
+       "version": "19.2.18",
+       "resolved": "https://registry.npmjs.org/@types/react/-/react-19.2.18.tgz",
+       "integrity": "sha512-AnzbBERsrLKtk2XSfTbYRLjQPdy116Sty4q+T+Bp3IC4l6jNBvreVPAHmpq9qhXQM7CXZPjLVmGMw9sy+hxQ3w==",
+-      "dev": true,
++      "devOptional": true,
+       "license": "MIT",
+       "dependencies": {
+         "csstype": "^3.2.2"
+@@ -1849,6 +1878,13 @@
+         "@types/react": "^19.2.0"
+       }
+     },
++    "node_modules/@types/trusted-types": {
++      "version": "2.0.7",
++      "resolved": "https://registry.npmjs.org/@types/trusted-types/-/trusted-types-2.0.7.tgz",
++      "integrity": "sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==",
++      "license": "MIT",
++      "optional": true
++    },
+     "node_modules/@typescript-eslint/eslint-plugin": {
+       "version": "8.66.0",
+       "resolved": "https://registry.npmjs.org/@typescript-eslint/eslint-plugin/-/eslint-plugin-8.66.0.tgz",
+@@ -2968,6 +3004,20 @@
+       "dev": true,
+       "license": "MIT"
+     },
++    "node_modules/core-js": {
++      "version": "3.51.0",
++      "resolved": "https://registry.npmjs.org/core-js/-/core-js-3.51.0.tgz",
++      "integrity": "sha512-7bDKx/5jm5MxzsXxc93g6Z2+4ZsuT/MddrfRmTDJNAkWsYWHU8EVNEsBiIEWnMAMCHMmRfUEjkuo3jeNBOIHRw==",
++      "hasInstallScript": true,
++      "license": "MIT",
++      "engines": {
++        "node": "*"
++      },
++      "funding": {
++        "type": "opencollective",
++        "url": "https://opencollective.com/core-js"
++      }
++    },
+     "node_modules/cross-spawn": {
+       "version": "7.0.6",
+       "resolved": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
+@@ -2987,7 +3037,7 @@
+       "version": "3.2.3",
+       "resolved": "https://registry.npmjs.org/csstype/-/csstype-3.2.3.tgz",
+       "integrity": "sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==",
+-      "dev": true,
++      "devOptional": true,
+       "license": "MIT"
+     },
+     "node_modules/damerau-levenshtein": {
+@@ -3135,6 +3185,15 @@
+         "node": ">=0.10.0"
+       }
+     },
++    "node_modules/dompurify": {
++      "version": "3.5.1",
++      "resolved": "https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz",
++      "integrity": "sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==",
++      "license": "(MPL-2.0 OR Apache-2.0)",
++      "optionalDependencies": {
++        "@types/trusted-types": "^2.0.7"
++      }
++    },
+     "node_modules/dunder-proto": {
+       "version": "1.0.1",
+       "resolved": "https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz",
+@@ -3867,6 +3926,12 @@
+         "reusify": "^1.0.4"
+       }
+     },
++    "node_modules/fflate": {
++      "version": "0.4.9",
++      "resolved": "https://registry.npmjs.org/fflate/-/fflate-0.4.9.tgz",
++      "integrity": "sha512-zdxgIEddhfsyCaWpJ2SdXEP8ZMrKJ6+5jl4OupODcywU0IhRk6gdXuVGcPICyfx2H97hVK7xmJtRLPjkxAX8Vw==",
++      "license": "MIT"
++    },
+     "node_modules/file-entry-cache": {
+       "version": "8.0.0",
+       "resolved": "https://registry.npmjs.org/file-entry-cache/-/file-entry-cache-8.0.0.tgz",
+@@ -5748,6 +5813,54 @@
+         "node": "^10 || ^12 || >=14"
+       }
+     },
++    "node_modules/posthog-js": {
++      "version": "1.457.10",
++      "resolved": "https://registry.npmjs.org/posthog-js/-/posthog-js-1.457.10.tgz",
++      "integrity": "sha512-t/t4XFFuY4DyRxkcrYSmjOWPuD42iegV6r7cIAgxq5Tx4U7Eyx6p2Mjp8oxoUZgtIjL3URV0da1cSBi7YAdACQ==",
++      "license": "(Apache-2.0 AND MIT)",
++      "dependencies": {
++        "@posthog/browser-common": "^0.15.5",
++        "@posthog/core": "^1.71.3",
++        "@posthog/types": "^1.428.1",
++        "core-js": "^3.49.0",
++        "dompurify": "^3.4.18",
++        "fflate": "^0.4.8",
++        "preact": "^10.29.3",
++        "query-selector-shadow-dom": "^1.0.1",
++        "web-vitals": "^6.2.1",
++        "web-vitals-soft-navs": "npm:web-vitals@6.2.1"
++      },
++      "peerDependencies": {
++        "@types/react": ">=16.8.0",
++        "react": ">=16.8.0"
++      },
++      "peerDependenciesMeta": {
++        "@types/react": {
++          "optional": true
++        },
++        "react": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/preact": {
++      "version": "10.29.8",
++      "resolved": "https://registry.npmjs.org/preact/-/preact-10.29.8.tgz",
++      "integrity": "sha512-ej2aVZ+vZ8WO7tvlQWRM9N63A0KzF9q4mWJfDUHgYaIofWY9hu74QdnQrjoPMmZi2/nZ5gN0bJCQF49xQqx09Q==",
++      "license": "MIT",
++      "funding": {
++        "type": "opencollective",
++        "url": "https://opencollective.com/preact"
++      },
++      "peerDependencies": {
++        "preact-render-to-string": ">=5"
++      },
++      "peerDependenciesMeta": {
++        "preact-render-to-string": {
++          "optional": true
++        }
++      }
++    },
+     "node_modules/prelude-ls": {
+       "version": "1.2.1",
+       "resolved": "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz",
+@@ -5780,6 +5893,12 @@
+         "node": ">=6"
+       }
+     },
++    "node_modules/query-selector-shadow-dom": {
++      "version": "1.0.1",
++      "resolved": "https://registry.npmjs.org/query-selector-shadow-dom/-/query-selector-shadow-dom-1.0.1.tgz",
++      "integrity": "sha512-lT5yCqEBgfoMYpf3F2xQRK7zEr1rhIIZuceDK6+xRkJQ4NMbHTwXqk4NkwDwQMNqXgG9r9fyHnzwNVs6zV5KRw==",
++      "license": "MIT"
++    },
+     "node_modules/queue-microtask": {
+       "version": "1.2.3",
+       "resolved": "https://registry.npmjs.org/queue-microtask/-/queue-microtask-1.2.3.tgz",
+@@ -6811,6 +6930,19 @@
+         "punycode": "^2.1.0"
+       }
+     },
++    "node_modules/web-vitals": {
++      "version": "6.2.3",
++      "resolved": "https://registry.npmjs.org/web-vitals/-/web-vitals-6.2.3.tgz",
++      "integrity": "sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==",
++      "license": "Apache-2.0"
++    },
++    "node_modules/web-vitals-soft-navs": {
++      "name": "web-vitals",
++      "version": "6.2.1",
++      "resolved": "https://registry.npmjs.org/web-vitals/-/web-vitals-6.2.1.tgz",
++      "integrity": "sha512-rLcLXA2sx6+9dE88NHFubwTtGxpK4yYBLj6qHPdFoCaLr0cXGb4efOqtKLlm4loGA4OEKHIQKMKzZkKyOh5ctw==",
++      "license": "Apache-2.0"
++    },
+     "node_modules/which": {
+       "version": "2.0.2",
+       "resolved": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
+diff --git a/package.json b/package.json
+index eb1f0b5..97e8c0e 100644
+--- a/package.json
++++ b/package.json
+@@ -20,6 +20,7 @@
+     "@fontsource/sora": "^5.3.0",
+     "@supabase/supabase-js": "^2.118.0",
+     "next": "16.4.3",
++    "posthog-js": "^1.457.10",
+     "react": "19.2.8",
+     "react-dom": "19.2.8"
+   },
+-- 
+2.43.0
+
