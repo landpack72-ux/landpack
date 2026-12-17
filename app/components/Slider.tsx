@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Pic from "./Pic";
 
-type Slide = { image: string; title: string; text: string; cta: string; href: string };
+type Slide = { image: string; title: string; text: string; text_color?: string; cta: string; href: string };
 
 // Diaporama de l'accueil : défilement automatique, pause au survol, points de navigation.
 export default function Slider({ slides }: { slides: Slide[] }) {
@@ -36,12 +36,12 @@ export default function Slider({ slides }: { slides: Slide[] }) {
           aria-hidden={i !== index}
           className={`absolute inset-0 transition-opacity duration-700 ${i === index ? "opacity-100" : "pointer-events-none opacity-0"}`}
         >
-          <Pic src={s.image} alt="" preset="slide" priority={i === 0} sizes="(min-width: 1280px) 1200px, 100vw" className="h-full w-full object-cover" />
+          <Pic src={s.image} alt="" preset="slide" priority={i === 0} sizes="(min-width: 1280px) 1200px, 100vw" className="h-full w-full object-contain sm:object-cover" />
           <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/35 to-transparent" />
           <div className="absolute inset-0 flex items-center">
             <div className="min-w-0 max-w-xl px-5 [overflow-wrap:anywhere] sm:px-12">
-              <p className="font-display text-xl leading-tight text-white [overflow-wrap:anywhere] sm:text-4xl">{s.title}</p>
-              {s.text && <p className="mt-3 hidden font-body text-sm text-white/90 [overflow-wrap:anywhere] sm:block sm:text-base">{s.text}</p>}
+              <p className="font-display text-xl leading-tight [overflow-wrap:anywhere] sm:text-4xl" style={{ color: s.text_color || "#ffffff" }}>{s.title}</p>
+              {s.text && <p className="mt-3 hidden font-body text-base [overflow-wrap:anywhere] opacity-90 sm:block sm:text-lg" style={{ color: s.text_color || "#ffffff" }}>{s.text}</p>}
               {s.cta && s.href && (
                 <a
                   href={s.href}

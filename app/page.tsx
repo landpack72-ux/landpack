@@ -30,7 +30,7 @@ export default async function Home() {
 
         <section className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-10">
           <Slider
-            slides={slides.map((s) => ({ image: s.image, title: s.title, text: s.text, cta: s.cta, href: s.href }))}
+            slides={slides.map((s) => ({ image: s.image, title: s.title, text: s.text, text_color: s.text_color, cta: s.cta, href: s.href }))}
           />
         </section>
 
