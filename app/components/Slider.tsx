@@ -36,7 +36,10 @@ export default function Slider({ slides }: { slides: Slide[] }) {
           aria-hidden={i !== index}
           className={`absolute inset-0 transition-opacity duration-700 ${i === index ? "opacity-100" : "pointer-events-none opacity-0"}`}
         >
-          <Pic src={s.image} alt="" preset="slide" priority={i === 0} sizes="(min-width: 1280px) 1200px, 100vw" className="h-full w-full object-contain sm:object-cover" />
+          {/* Fond flouté : remplit les bords sans bandes noires, visible seulement sur mobile (là où l'image ne couvre pas tout le cadre) */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={s.image} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-80 blur-xl sm:hidden" />
+          <Pic src={s.image} alt="" preset="slide" priority={i === 0} sizes="(min-width: 1280px) 1200px, 100vw" className="relative h-full w-full object-contain sm:object-cover" />
           <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/35 to-transparent" />
           <div className="absolute inset-0 flex items-center">
             <div className="min-w-0 max-w-xl px-5 [overflow-wrap:anywhere] sm:px-12">
